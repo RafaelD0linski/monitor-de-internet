@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Monitor de Internet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23171b21'/%3E%3Cpolyline points='8,44 20,30 30,38 42,18 56,26' fill='none' stroke='%233b9eff' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0f1216; --card: #171b21; --borda: #252b34; --texto: #e6e9ee; --fraco: #8a93a0;
+    --down: #3b9eff; --up: #b07cff; --ok: #2fbf71; --erro: #ef4f4f; --lat: #f2b33d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--texto);
+         font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+           padding: 14px 24px; border-bottom: 1px solid var(--borda); }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .sub { color: var(--fraco); font-size: 12px; margin-top: 2px; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px;
+            padding: 8px 18px; border-radius: 999px; background: #1c2a22; color: var(--ok); }
+  .status .ponto { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: pisca 1.6s infinite; }
+  .status.off { background: #3a1616; color: #ff6b6b; }
+  .status.instavel { background: #3a3016; color: var(--lat); }
+  .status.sem { background: #22262c; color: var(--fraco); }
+  @keyframes pisca { 50% { opacity: .35; } }
+  main { padding: 18px 24px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--card); border: 1px solid var(--borda); border-radius: 12px; padding: 12px 15px; }
+  .kpi .rot { color: var(--fraco); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .kpi .val { font-size: 24px; font-weight: 650; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .kpi .val small { font-size: 13px; color: var(--fraco); font-weight: 500; margin-left: 3px; }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 12px; padding: 14px 17px; margin-bottom: 16px; }
+  .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+  .card h2 { font-size: 14px; margin: 0; font-weight: 600; }
+  .legenda { display: flex; gap: 16px; color: var(--fraco); font-size: 12px; flex-wrap: wrap; }
+  .legenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+                          margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  .botoes button, .btn { background: transparent; border: 1px solid var(--borda); color: var(--fraco);
+            padding: 5px 11px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12px; margin-left: 4px; }
+  .botoes button:hover, .btn:hover { color: var(--texto); }
+  .botoes button.ativo { background: #232a35; color: var(--texto); border-color: #3a4352; }
+  .grafico { position: relative; height: 330px; }
+  .grafico.menor { height: 140px; }
+  canvas { width: 100%; height: 100%; display: block; }
+  .dica { position: absolute; pointer-events: none; background: #0b0e12ee; border: 1px solid var(--borda);
+          border-radius: 7px; padding: 6px 9px; font-size: 12px; display: none; white-space: nowrap; z-index: 2; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--borda); }
+  th { color: var(--fraco); font-weight: 500; font-size: 12px; }
+  td.andamento { color: #ff6b6b; font-weight: 600; }
+  .vazio { color: var(--fraco); padding: 14px 10px; }
+  .rodape { color: var(--fraco); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .rodape label { display: flex; align-items: center; gap: 6px; }
+  .aviso { background: #3a1616; color: #ffb4b4; padding: 10px 24px; font-size: 13px; display: none; }
+</style>
+</head>
+<body>
+<div class="aviso" id="aviso">O monitor parou de responder. Feche esta janela e abra o programa de novo.</div>
+<header>
+  <div>
+    <h1>Monitor de Internet</h1>
+    <div class="sub" id="placas">Medindo…</div>
+  </div>
+  <div class="status sem" id="status"><span class="ponto"></span><span id="statusTxt">Iniciando…</span></div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><div class="rot">Recebendo agora</div><div class="val" id="kDown">–<small>Mbps</small></div></div>
+    <div class="kpi"><div class="rot">Enviando agora</div><div class="val" id="kUp">–<small>Mbps</small></div></div>
+    <div class="kpi"><div class="rot">Latência</div><div class="val" id="kLat">–<small>ms</small></div></div>
+    <div class="kpi"><div class="rot">Quedas hoje</div><div class="val" id="kQuedas">0</div></div>
+    <div class="kpi"><div class="rot">Tempo fora hoje</div><div class="val" id="kFora">0s</div></div>
+    <div class="kpi"><div class="rot">Disponibilidade</div><div class="val" id="kDisp">–<small>%</small></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-top">
+      <h2>Tráfego em tempo real</h2>
+      <div class="legenda">
+        <span style="--c: var(--down)">Recebido (download)</span>
+        <span style="--c: var(--up)">Enviado (upload)</span>
+        <span style="--c: rgba(239,79,79,.6)">Internet fora</span>
+      </div>
+      <div class="botoes" id="janelas">
+        <button data-s="60">1 min</button>
+        <button data-s="300" class="ativo">5 min</button>
+        <button data-s="900">15 min</button>
+        <button data-s="3600">1 h</button>
+        <button data-s="21600">6 h</button>
+        <button data-s="86400">24 h</button>
+      </div>
+    </div>
+    <div class="grafico" id="boxTraf"><canvas id="gTraf"></canvas><div class="dica"></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-top">
+      <h2>Latência (ms)</h2>
+      <div class="legenda"><span style="--c: var(--lat)">Latência</span><span style="--c: rgba(239,79,79,.6)">Internet fora</span></div>
+    </div>
+    <div class="grafico menor" id="boxLat"><canvas id="gLat"></canvas><div class="dica"></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-top">
+      <h2>Histórico de quedas</h2>
+      <button class="btn" id="btnPasta">Abrir pasta dos registros</button>
+    </div>
+    <table>
+      <thead><tr><th>Início</th><th>Fim</th><th>Duração</th></tr></thead>
+      <tbody id="tQuedas"><tr><td colspan="3" class="vazio">Nenhuma queda registrada.</td></tr></tbody>
+    </table>
+  </section>
+
+  <div class="rodape">
+    <span>Uma queda é registrada quando a internet fica 3 segundos sem responder. Fechar esta janela encerra o monitor.</span>
+    <label><input type="checkbox" id="cfgSom"> Apitar quando cair</label>
+  </div>
+</main>
+
+<script>
+const pontos = [];
+let quedas = [];
+let ultimoT = 0, janela = 300, agora = Date.now(), estado = null, estavaFora = false;
+let som = false;
+try { som = localStorage.getItem("som") === "1"; } catch (e) {}
+document.getElementById("cfgSom").checked = som;
+
+const hora = t => new Date(t).toLocaleTimeString("pt-BR", janela > 3600 ? { hour: "2-digit", minute: "2-digit" } : {});
+const dataHora = t => new Date(t).toLocaleString("pt-BR");
+function duracao(s) {
+  s = Math.round(s);
+  if (s < 60) return s + "s";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h ? `${h}h ${m}min` : `${m}min ${r}s`;
+}
+function passoBonito(v) {
+  if (v <= 0) return 0.25;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const f of [1, 2, 2.5, 5, 10]) if (f * p >= v) return f * p;
+  return 10 * p;
+}
+
+/* ---------- gráfico em canvas ---------- */
+function desenhar(id, series, unidade, casas) {
+  const cv = document.getElementById(id);
+  const box = cv.parentElement, dica = box.querySelector(".dica");
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const xMin = agora - janela * 1000, xMax = agora;
+  const pad = { l: 50, r: 10, t: 8, b: 24 }, w = W - pad.l - pad.r, h = H - pad.t - pad.b;
+  let i0 = 0; while (i0 < pontos.length && pontos[i0].t < xMin - 5000) i0++;
+  const vis = pontos.slice(i0);
+
+  // agrega quando há mais pontos que pixels (ex.: 24 h)
+  const passo = Math.max(1, Math.floor(vis.length / w));
+  const amostra = [];
+  for (let i = 0; i < vis.length; i += passo) {
+    const grupo = vis.slice(i, i + passo), p = { t: grupo[grupo.length - 1].t };
+    for (const s of series) {
+      const vals = grupo.map(g => g[s.chave]).filter(v => v != null);
+      p[s.chave] = vals.length ? Math.max(...vals) : null;
+    }
+    amostra.push(p);
+  }
+
+  let maior = 0;
+  for (const p of amostra) for (const s of series) if (p[s.chave] != null && p[s.chave] > maior) maior = p[s.chave];
+  const pY = passoBonito(maior * 1.1 / 4), yMax = pY * 4;
+  const X = t => pad.l + (t - xMin) / (xMax - xMin) * w;
+  const Y = v => pad.t + h - v / yMax * h;
+
+  ctx.font = "11px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillStyle = "#8a93a0"; ctx.strokeStyle = "rgba(255,255,255,.06)"; ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let i = 0; i <= 4; i++) {
+    const v = pY * i, y = Math.round(Y(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    ctx.fillText(v >= 10 ? Math.round(v) : +v.toFixed(2), pad.l - 6, y);
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const nT = Math.max(2, Math.floor(w / 110));
+  for (let i = 0; i <= nT; i++) {
+    const t = xMin + (xMax - xMin) * i / nT;
+    ctx.fillText(hora(t), Math.min(Math.max(X(t), pad.l + 25), W - pad.r - 25), pad.t + h + 6);
+  }
+
+  for (const q of quedas) {
+    const fim = q.fim ?? agora;
+    if (fim < xMin || q.inicio > xMax) continue;
+    const x1 = Math.max(X(q.inicio), pad.l), x2 = Math.min(X(fim), W - pad.r);
+    ctx.fillStyle = "rgba(239,79,79,.2)"; ctx.fillRect(x1, pad.t, Math.max(x2 - x1, 2), h);
+    ctx.fillStyle = "rgba(239,79,79,.75)"; ctx.fillRect(x1, pad.t, 2, h);
+  }
+
+  ctx.save(); ctx.beginPath(); ctx.rect(pad.l, pad.t, w, h); ctx.clip();
+  for (const s of series) {
+    const trechos = []; let atual = [];
+    for (let i = 0; i < amostra.length; i++) {
+      const p = amostra[i], ant = amostra[i - 1];
+      const buraco = ant && p.t - ant.t > 5000 * passo;
+      if (p[s.chave] == null || buraco) { if (atual.length) trechos.push(atual); atual = []; }
+      if (p[s.chave] != null) atual.push(p);
+    }
+    if (atual.length) trechos.push(atual);
+    for (const tr of trechos) {
+      if (s.preencher && tr.length > 1) {
+        ctx.beginPath(); ctx.moveTo(X(tr[0].t), Y(0));
+        tr.forEach(p => ctx.lineTo(X(p.t), Y(p[s.chave])));
+        ctx.lineTo(X(tr[tr.length - 1].t), Y(0)); ctx.closePath();
+        const g = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
+        g.addColorStop(0, s.cor + "55"); g.addColorStop(1, s.cor + "05");
+        ctx.fillStyle = g; ctx.fill();
+      }
+      ctx.beginPath();
+      tr.forEach((p, i) => i ? ctx.lineTo(X(p.t), Y(p[s.chave])) : ctx.moveTo(X(p.t), Y(p[s.chave])));
+      ctx.strokeStyle = s.cor; ctx.lineWidth = s.largura || 2; ctx.lineJoin = "round"; ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  if (box._mx != null && box._mx >= pad.l && box._mx <= W - pad.r) {
+    const tm = xMin + (box._mx - pad.l) / w * (xMax - xMin);
+    const q = quedas.find(q => tm >= q.inicio && tm <= (q.fim ?? agora));
+    let perto = null, dist = Infinity;
+    for (const p of amostra) { const d = Math.abs(p.t - tm); if (d < dist) { dist = d; perto = p; } }
+    ctx.strokeStyle = "rgba(255,255,255,.25)";
+    ctx.beginPath(); ctx.moveTo(box._mx + .5, pad.t); ctx.lineTo(box._mx + .5, pad.t + h); ctx.stroke();
+    let txt = "";
+    if (q) txt = `<b style="color:#ff6b6b">Sem internet</b><br>${dataHora(q.inicio)} → ${q.fim ? hora(q.fim) : "agora"}`;
+    else if (perto && dist < (xMax - xMin) / 30) {
+      txt = hora(perto.t) + series.map(s => `<br><span style="color:${s.cor}">●</span> ${s.nome}: <b>${perto[s.chave] == null ? "—" : perto[s.chave].toFixed(casas) + " " + unidade}</b>`).join("");
+      for (const s of series) if (perto[s.chave] != null) {
+        ctx.fillStyle = s.cor; ctx.beginPath(); ctx.arc(X(perto.t), Y(perto[s.chave]), 3.5, 0, 7); ctx.fill();
+      }
+    }
+    if (txt) {
+      dica.innerHTML = txt; dica.style.display = "block";
+      dica.style.left = Math.min(box._mx + 12, W - dica.offsetWidth - 4) + "px"; dica.style.top = pad.t + 4 + "px";
+    } else dica.style.display = "none";
+  } else dica.style.display = "none";
+}
+
+function redesenhar() {
+  desenhar("gTraf", [
+    { chave: "down", nome: "Recebido", cor: "#3b9eff", preencher: true },
+    { chave: "up", nome: "Enviado", cor: "#b07cff", largura: 1.5 }
+  ], "Mbps", 2);
+  desenhar("gLat", [{ chave: "lat", nome: "Latência", cor: "#f2b33d", largura: 1.5 }], "ms", 0);
+}
+["boxTraf", "boxLat"].forEach(id => {
+  const b = document.getElementById(id);
+  b.addEventListener("mousemove", e => { b._mx = e.clientX - b.getBoundingClientRect().left; redesenhar(); });
+  b.addEventListener("mouseleave", () => { b._mx = null; redesenhar(); });
+});
+
+/* ---------- tela ---------- */
+function atualizarTela(d) {
+  const st = document.getElementById("status"), tx = document.getElementById("statusTxt");
+  const fora = quedas.find(q => !q.fim);
+  if (!d.iniciado) { st.className = "status sem"; tx.textContent = "Iniciando…"; }
+  else if (fora) { st.className = "status off"; tx.textContent = "SEM INTERNET há " + duracao((agora - fora.inicio) / 1000); }
+  else if (d.instavel) { st.className = "status instavel"; tx.textContent = "INSTÁVEL"; }
+  else { st.className = "status"; tx.textContent = "ONLINE"; }
+  document.title = (fora ? "🔴 SEM INTERNET" : "🟢 Online") + " — Monitor de Internet";
+  if (fora && !estavaFora && som) apitar();
+  estavaFora = !!fora;
+
+  const u = pontos[pontos.length - 1];
+  const vel = v => v == null ? "–<small>Mbps</small>" : v < 1 ? Math.round(v * 1000) + "<small>kbps</small>" : v.toFixed(1) + "<small>Mbps</small>";
+  document.getElementById("kDown").innerHTML = vel(u && u.down);
+  document.getElementById("kUp").innerHTML = vel(u && u.up);
+  document.getElementById("kLat").innerHTML = (d.latencia != null ? Math.round(d.latencia) : "–") + "<small>ms</small>";
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const qh = quedas.filter(q => q.inicio >= hoje.getTime());
+  document.getElementById("kQuedas").textContent = qh.length;
+  document.getElementById("kFora").textContent = duracao(qh.reduce((s, q) => s + ((q.fim ?? agora) - q.inicio) / 1000, 0));
+  document.getElementById("kDisp").innerHTML = d.disponibilidade.toFixed(2) + "<small>%</small>";
+  document.getElementById("placas").textContent = d.interfaces && d.interfaces.length
+    ? "Placa de rede: " + d.interfaces.join(", ") + " · monitorando há " + duracao((agora - d.inicioMonitor) / 1000)
+    : "Nenhuma placa de rede conectada";
+
+  document.getElementById("tQuedas").innerHTML = !quedas.length
+    ? '<tr><td colspan="3" class="vazio">Nenhuma queda registrada.</td></tr>'
+    : quedas.slice().reverse().slice(0, 100).map(q => `<tr>
+        <td>${dataHora(q.inicio)}</td>
+        <td class="${q.fim ? "" : "andamento"}">${q.fim ? dataHora(q.fim) : "em andamento…"}</td>
+        <td>${duracao(((q.fim ?? agora) - q.inicio) / 1000)}</td></tr>`).join("");
+  redesenhar();
+}
+
+async function buscar() {
+  try {
+    const r = await fetch(`/api/estado?desde=${ultimoT}`, { cache: "no-store" });
+    const d = await r.json();
+    document.getElementById("aviso").style.display = "none";
+    agora = d.agora;
+    for (const p of d.pontos || []) pontos.push(p);
+    if (pontos.length) ultimoT = pontos[pontos.length - 1].t;
+    if (pontos.length > 90000) pontos.splice(0, pontos.length - 86400);
+    quedas = d.quedas || [];
+    atualizarTela(d);
+  } catch (e) {
+    document.getElementById("aviso").style.display = "block";
+  }
+}
+
+function apitar() {
+  try {
+    const ac = new AudioContext();
+    [0, .35, .7].forEach(a => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(.25, ac.currentTime + a);
+      g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + a + .25);
+      o.start(ac.currentTime + a); o.stop(ac.currentTime + a + .26);
+    });
+  } catch (e) {}
+}
+
+document.getElementById("janelas").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#janelas button").forEach(x => x.classList.remove("ativo"));
+  b.classList.add("ativo"); janela = +b.dataset.s; redesenhar();
+});
+document.getElementById("btnPasta").onclick = () => fetch("/api/abrir-pasta");
+document.getElementById("cfgSom").onchange = e => {
+  som = e.target.checked; try { localStorage.setItem("som", som ? "1" : "0"); } catch (x) {}
+  if (som) apitar();
+};
+window.addEventListener("resize", redesenhar);
+
+buscar();
+setInterval(buscar, 1000);
+</script>
+</body>
+</html>
