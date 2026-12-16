@@ -1,2 +1,3 @@
 *.exe
+!download/*.exe
 dados/
