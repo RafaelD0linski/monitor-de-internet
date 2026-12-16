@@ -51,6 +51,14 @@
   .vazio { color: var(--fraco); padding: 14px 10px; }
   .rodape { color: var(--fraco); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
   .rodape label { display: flex; align-items: center; gap: 6px; }
+  .qual { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+  .qual .nivel { font-size: 26px; font-weight: 700; min-width: 190px; }
+  .qual .barra { display: flex; gap: 5px; }
+  .qual .barra i { width: 34px; height: 12px; border-radius: 3px; background: #252b34; display: block; }
+  .qual .det { color: var(--fraco); font-size: 13px; display: flex; gap: 18px; flex-wrap: wrap; }
+  .qual .det b { color: var(--texto); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .topo-dir { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .chip { padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 14px; background: #22262c; }
   .aviso { background: #3a1616; color: #ffb4b4; padding: 10px 24px; font-size: 13px; display: none; }
 </style>
 </head>
@@ -61,7 +69,11 @@
     <h1>Monitor de Internet</h1>
     <div class="sub" id="placas">Medindo…</div>
   </div>
-  <div class="status sem" id="status"><span class="ponto"></span><span id="statusTxt">Iniciando…</span></div>
+  <div class="topo-dir">
+    <div class="chip" id="chipRede" style="color:#8ec5ff">Rede: –</div>
+    <div class="chip" id="chipQual">Qualidade: –</div>
+    <div class="status sem" id="status"><span class="ponto"></span><span id="statusTxt">Iniciando…</span></div>
+  </div>
 </header>
 
 <main>
@@ -72,6 +84,19 @@
     <div class="kpi"><div class="rot">Quedas hoje</div><div class="val" id="kQuedas">0</div></div>
     <div class="kpi"><div class="rot">Tempo fora hoje</div><div class="val" id="kFora">0s</div></div>
     <div class="kpi"><div class="rot">Disponibilidade</div><div class="val" id="kDisp">–<small>%</small></div></div>
+  </section>
+
+  <section class="card">
+    <div class="card-top"><h2>Qualidade da conexão (último minuto)</h2></div>
+    <div class="qual">
+      <div class="nivel" id="qNivel">Medindo…</div>
+      <div class="barra" id="qBarra"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="det">
+        <span>Latência média <b id="qLat">–</b></span>
+        <span>Variação (jitter) <b id="qJit">–</b></span>
+        <span>Perda de pacotes <b id="qPerda">–</b></span>
+      </div>
+    </div>
   </section>
 
   <section class="card">
@@ -114,7 +139,7 @@
   </section>
 
   <div class="rodape">
-    <span>Uma queda é registrada quando a internet fica 3 segundos sem responder. Fechar esta janela encerra o monitor.</span>
+    <span>Qualidade: avaliada pela pior das três medidas do último minuto (latência, variação e perda). Uma queda é registrada quando a internet fica 3 segundos sem responder. Fechar esta janela encerra o monitor.</span>
     <label><input type="checkbox" id="cfgSom"> Apitar quando cair</label>
   </div>
 </main>
@@ -259,6 +284,49 @@ function redesenhar() {
   b.addEventListener("mouseleave", () => { b._mx = null; redesenhar(); });
 });
 
+/* ---------- qualidade ---------- */
+const NIVEIS = [ // do melhor ao pior: [nome, cor, latência < ms, jitter < ms, perda < %]
+  ["Excelente",     "#2fbf71",  30,   5,  0.5],
+  ["Ótima",         "#5fcf6f",  60,  15,  1],
+  ["Boa",           "#a3d65c", 100,  30,  2],
+  ["Mais ou menos", "#f2b33d", 150,  50,  5],
+  ["Baixa",         "#f27a3d", 300, 100, 15],
+  ["Muito baixa",   "#ef4f4f", Infinity, Infinity, Infinity],
+];
+function calcularQualidade() {
+  const dentroQueda = t => quedas.some(q => t >= q.inicio - 1000 && t <= (q.fim ?? agora) + 1000);
+  const ult = pontos.filter(p => p.t >= agora - 60000 && !dentroQueda(p.t));
+  if (ult.length < 5) return null;
+  const lats = ult.filter(p => p.lat != null).map(p => p.lat);
+  const perda = (ult.length - lats.length) / ult.length * 100;
+  if (!lats.length) return { i: 5, lat: null, jit: null, perda };
+  const lat = lats.reduce((a, b) => a + b, 0) / lats.length;
+  let jit = 0;
+  for (let k = 1; k < lats.length; k++) jit += Math.abs(lats[k] - lats[k - 1]);
+  jit = lats.length > 1 ? jit / (lats.length - 1) : 0;
+  const nivelDe = (v, col) => NIVEIS.findIndex(n => v < n[col]);
+  return { i: Math.max(nivelDe(lat, 2), nivelDe(jit, 3), nivelDe(perda, 4)), lat, jit, perda };
+}
+function mostrarQualidade(fora) {
+  const q = fora ? { i: -1 } : calcularQualidade();
+  const nivel = document.getElementById("qNivel"), chip = document.getElementById("chipQual");
+  const barras = document.querySelectorAll("#qBarra i");
+  if (!q) { nivel.textContent = "Medindo…"; nivel.style.color = ""; chip.textContent = "Qualidade: medindo…"; chip.style.color = ""; return; }
+  if (q.i < 0) {
+    nivel.textContent = "Sem internet"; nivel.style.color = "#ff6b6b";
+    chip.textContent = "Qualidade: sem internet"; chip.style.color = "#ff6b6b";
+    barras.forEach(b => b.style.background = "");
+  } else {
+    const [nome, cor] = NIVEIS[q.i];
+    nivel.textContent = nome; nivel.style.color = cor;
+    chip.textContent = "Qualidade: " + nome; chip.style.color = cor;
+    barras.forEach((b, k) => b.style.background = k < 6 - q.i ? cor : "");
+  }
+  document.getElementById("qLat").textContent = q.lat != null ? Math.round(q.lat) + " ms" : "–";
+  document.getElementById("qJit").textContent = q.jit != null ? Math.round(q.jit) + " ms" : "–";
+  document.getElementById("qPerda").textContent = q.perda != null ? q.perda.toFixed(1) + "%" : "–";
+}
+
 /* ---------- tela ---------- */
 function atualizarTela(d) {
   const st = document.getElementById("status"), tx = document.getElementById("statusTxt");
@@ -270,6 +338,7 @@ function atualizarTela(d) {
   document.title = (fora ? "🔴 SEM INTERNET" : "🟢 Online") + " — Monitor de Internet";
   if (fora && !estavaFora && som) apitar();
   estavaFora = !!fora;
+  mostrarQualidade(fora);
 
   const u = pontos[pontos.length - 1];
   const vel = v => v == null ? "–<small>Mbps</small>" : v < 1 ? Math.round(v * 1000) + "<small>kbps</small>" : v.toFixed(1) + "<small>Mbps</small>";
@@ -281,9 +350,23 @@ function atualizarTela(d) {
   document.getElementById("kQuedas").textContent = qh.length;
   document.getElementById("kFora").textContent = duracao(qh.reduce((s, q) => s + ((q.fim ?? agora) - q.inicio) / 1000, 0));
   document.getElementById("kDisp").innerHTML = d.disponibilidade.toFixed(2) + "<small>%</small>";
-  document.getElementById("placas").textContent = d.interfaces && d.interfaces.length
-    ? "Placa de rede: " + d.interfaces.join(", ") + " · monitorando há " + duracao((agora - d.inicioMonitor) / 1000)
-    : "Nenhuma placa de rede conectada";
+  const r = d.rede || {}, chipRede = document.getElementById("chipRede");
+  let linhaRede;
+  if (r.tipo === "wifi") {
+    chipRede.textContent = "📶 " + r.nome + (r.banda ? " · " + r.banda : "");
+    linhaRede = ["Wi-Fi " + (r.banda || ""), r.canal && "canal " + r.canal, r.sinal && "sinal " + r.sinal,
+                 r.padrao, r.taxaRx && "conexão com o roteador " + r.taxaRx + " Mbps"].filter(Boolean).join(" · ");
+  } else if (r.tipo === "cabo") {
+    chipRede.textContent = "🔌 Cabo (Ethernet)";
+    linhaRede = "Conectado por cabo";
+  } else {
+    chipRede.textContent = r.aviso ? "📶 Wi-Fi: nome indisponível" : "Rede: –";
+    linhaRede = r.aviso || "";
+  }
+  chipRede.title = linhaRede;
+  document.getElementById("placas").textContent = [linhaRede,
+    d.interfaces && d.interfaces.length ? "placa: " + d.interfaces.join(", ") : "nenhuma placa de rede conectada",
+    "monitorando há " + duracao((agora - d.inicioMonitor) / 1000)].filter(Boolean).join(" · ");
 
   document.getElementById("tQuedas").innerHTML = !quedas.length
     ? '<tr><td colspan="3" class="vazio">Nenhuma queda registrada.</td></tr>'

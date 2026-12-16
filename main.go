@@ -252,6 +252,7 @@ func apiEstado(w http.ResponseWriter, r *http.Request) {
 		"quedas":          lista,
 		"interfaces":      interfaces,
 		"pastaDados":      pastaDados,
+		"rede":            redeEmUso(),
 	}
 	mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -326,6 +327,7 @@ func main() {
 	carregarQuedas()
 	go lacoConexao()
 	go lacoTrafego()
+	go lacoRede()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
